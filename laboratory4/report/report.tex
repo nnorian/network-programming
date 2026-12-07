@@ -1,0 +1,337 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\setlength{\headheight}{14pt}
+\usepackage{titlesec}
+\usepackage{float}
+\usepackage{tabularx}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    urlcolor=blue!70!black,
+    citecolor=blue!70!black
+}
+
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codebg}{rgb}{0.96,0.96,0.96}
+\definecolor{keywordcolor}{rgb}{0.13,0.13,0.7}
+\definecolor{stringcolor}{rgb}{0.7,0.15,0.15}
+\definecolor{commentcolor}{rgb}{0.25,0.5,0.35}
+
+\lstset{
+    backgroundcolor=\color{codebg},
+    commentstyle=\color{commentcolor}\itshape,
+    keywordstyle=\color{keywordcolor}\bfseries,
+    stringstyle=\color{stringcolor},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,
+    breaklines=true,
+    captionpos=b,
+    keepspaces=true,
+    numbers=left,
+    numbersep=7pt,
+    numberstyle=\tiny\color{codegray},
+    showspaces=false,
+    showstringspaces=false,
+    showtabs=false,
+    tabsize=4,
+    frame=single,
+    rulecolor=\color{black!20}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\textit{Laboratory Work 4: A Message Broker}}
+\lhead{\textit{Network Programming}}
+\cfoot{\thepage}
+
+\begin{document}
+
+% -------------------------------------------------------------
+% Title Page
+% -------------------------------------------------------------
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+    {\Large \textbf{MINISTERUL EDUCA\c{T}IEI, CULTURII \c{S}I CERCET\u{A}RII AL REPUBLICII MOLDOVA}}\\[0.2cm]
+    {\large \textbf{UNIVERSITATEA TEHNIC\u{A} A MOLDOVEI}}\\[0.2cm]
+    {\large \textbf{FACULTATEA CALCULATOARE, INFORMATIC\u{A} \c{S}I MICROELECTRONIC\u{A}}}\\[0.2cm]
+    {\large \textbf{DEPARTAMENTUL INGINERIA SOFTWARE \c{S}I AUTOMATIC\u{A}}}\\[2.5cm]
+
+    {\Huge \textbf{RAPORT}}\\[0.4cm]
+    {\LARGE \textbf{Lucrarea de laborator Nr. 4}}\\[0.3cm]
+    {\Large \textbf{Disciplina: Network Programming (Programarea \^{i}n Re\c{t}ea)}}\\[0.5cm]
+    {\Large \textbf{Tema: A Message Broker (HTTP REST Streaming \& gRPC)}}\\[2.5cm]
+
+    \begin{minipage}{0.45\textwidth}
+        \flushleft
+        \textbf{A efectuat:}\\
+        Kushnirenko Ecaterina \\
+        \c{S}oimu Ionu\c{t} \\
+        \textit{Grupa FAF-243}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.45\textwidth}
+        \flushright
+        \textbf{A verificat:}\\
+        Asistent universitar Fistic Cristofor\\
+        \textit{Departamentul ISA, UTM}
+    \end{minipage}
+
+    \vfill
+    {\large \textbf{Chi\c{s}in\u{a}u, 2026}}
+\end{titlepage}
+
+\newpage
+\tableofcontents
+\newpage
+
+% -------------------------------------------------------------
+% Section 1: Objective & Requirements
+% -------------------------------------------------------------
+\section{Objective and Requirements}
+
+The objective of this laboratory work is to design and implement a topic-based publish/subscribe message broker in C\# (.NET 10) across two transport architectures: an HTTP/1.1 REST and streaming broker built directly on \texttt{HttpListener}, and an HTTP/2 gRPC broker defined via Protocol Buffers (\texttt{broker.proto}). Publishers and subscribers are fully decoupled and communicate exclusively with the broker.
+
+\subsection{Keywords}
+\texttt{message broker} $\cdot$ \texttt{publish/subscribe} $\cdot$ \texttt{HTTP} $\cdot$ \texttt{REST} $\cdot$ \texttt{streaming} $\cdot$ \texttt{gRPC} $\cdot$ \texttt{Protocol Buffers}
+
+\subsection{Key Technical Requirements}
+\begin{itemize}[noitemsep]
+    \item \textbf{Three Decoupled Programs}: Separate console applications for the \texttt{Broker}, \texttt{Publisher}, and \texttt{Subscriber}, supporting dynamic arrival and departure of multiple concurrent clients on the same host or across a network.
+    \item \textbf{Part 1 Transport (\texttt{HttpListener})}: Built strictly on the standard library \texttt{System.Net.HttpListener} and \texttt{HttpClient} without web frameworks (no ASP.NET Core, Express, or Flask).
+    \item \textbf{Part 2 Transport (gRPC)}: Built on \texttt{Grpc.AspNetCore}, \texttt{Grpc.Net.Client}, \texttt{Grpc.Tools}, and \texttt{Google.Protobuf} sharing a single \texttt{broker.proto} contract.
+    \item \textbf{Asynchronous Producer--Consumer Delivery}: Publishing enqueues messages into a thread-safe FIFO queue and returns immediately (\texttt{202 Accepted} in HTTP; \texttt{PublishReply} in gRPC). A background delivery thread delivers each message in order to all active subscribers of that topic.
+    \item \textbf{Crash-Safe Disk Persistence}: Messages are persisted per topic on disk using atomic write-and-replace (\texttt{.tmp} followed by \texttt{File.Move} overwrite) and reloaded at startup so message IDs continue monotonically across restarts.
+    \item \textbf{Token-Based Publish Authorization}: Publishing requires a valid Bearer token loaded from \texttt{tokens.json}, enforcing \texttt{401 Unauthorized} / \texttt{Unauthenticated} for missing or unknown tokens and \texttt{403 Forbidden} / \texttt{PermissionDenied} for unauthorized topics.
+    \item \textbf{Structured Logging}: Every request and delivery attempt is recorded with timestamp, client endpoint, action, topic, message ID, and outcome in \texttt{broker.log}.
+\end{itemize}
+
+% -------------------------------------------------------------
+% Section 2: System Architecture
+% -------------------------------------------------------------
+\section{System Architecture}
+
+Both parts of the laboratory share the same core domain semantics while differing in their transport and serialization layers:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{3.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Architectural Aspect & Part 1: HTTP Broker & Part 2: gRPC Broker \\
+\midrule
+Server Framework & \texttt{System.Net.HttpListener} (HTTP/1.1) & Kestrel HTTP/2 + \texttt{Grpc.AspNetCore} \\
+Wire Format & UTF-8 JSON (\texttt{application/json} \& NDJSON) & Binary Protocol Buffers (\texttt{broker.proto}) \\
+Publish Operation & \texttt{POST /topics/\{topic\}/messages} $\rightarrow$ \texttt{202} & Unary RPC \texttt{Publish(PublishRequest)} \\
+Subscribe Stream & \texttt{GET /topics/\{topic\}/stream} (open chunked response) & Server-streaming RPC \texttt{Subscribe(SubscribeRequest)} \\
+Topic Discovery & \texttt{GET /topics} $\rightarrow$ \texttt{200 OK} JSON array & Unary RPC \texttt{ListTopics(ListTopicsRequest)} \\
+Authorization Channel & HTTP \texttt{Authorization: Bearer <token>} header & gRPC \texttt{authorization: Bearer <token>} metadata \\
+Error Semantics & \texttt{401} (\texttt{WWW-Authenticate: Bearer}), \texttt{403} & \texttt{StatusCode.Unauthenticated}, \texttt{PermissionDenied} \\
+\bottomrule
+\end{tabularx}
+\caption{Comparison between Part 1 (HTTP) and Part 2 (gRPC) architectures.}
+\end{table}
+
+% -------------------------------------------------------------
+% Section 3: Hardware and Execution Environment
+% -------------------------------------------------------------
+\section{Hardware and Execution Environment}
+
+All builds, concurrency validations, persistence tests, and multi-client streaming checks were executed on multi-core x86\_64 Linux workstations:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.5cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Hardware / Parameter} & \textbf{Workstation 1} & \textbf{Workstation 2} \\
+\midrule
+CPU Model & AMD Ryzen AI 7 350 & AMD Ryzen 5 7535HS \\
+Physical Cores / Threads & 8 Cores / 16 Threads (SMT) & 6 Cores / 12 Threads (SMT) \\
+RAM & 32 GB DDR5 & 16 GB DDR5 \\
+Primary Storage & 953.9 GB Micron NVMe SSD & 512 GB SK Hynix / 1 TB Transcend NVMe \\
+Operating System & Arch Linux & CachyOS / Arch Linux \\
+Language / Runtime Version & C\# / .NET 10.0.114 & C\# / .NET 10.0.114 \\
+Compiler \& Toolchain & Roslyn / dotnet CLI & Roslyn / dotnet CLI \\
+\bottomrule
+\end{tabularx}
+\caption{System specifications of testing environments.}
+\end{table}
+
+% -------------------------------------------------------------
+% Section 4: Part 1 - The Broker over HTTP
+% -------------------------------------------------------------
+\section{Part 1: The Broker over HTTP}
+
+\subsection{Task 1: Publish and Deliver}
+The HTTP broker in \texttt{http/Broker/Program.cs} uses \texttt{HttpListener} listening on \texttt{http://+:<port>/} and dispatches each incoming \texttt{HttpListenerContext} to the .NET \texttt{ThreadPool} for concurrent request handling.
+
+\subsubsection{Thread-Safe Topics, IDs, and Producer--Consumer Queue}
+\begin{itemize}[noitemsep]
+    \item All topic lists and per-topic sequence counters are guarded by a dedicated synchronization object (\texttt{lock (Sync)}). Two concurrent publishers targeting the same topic are serialized briefly to assign strictly monotonic, gap-free IDs ($1, 2, 3, \dots$) before pushing the message into a \texttt{BlockingCollection<Message>}.
+    \item The \texttt{POST /topics/\{topic\}/messages} handler immediately serializes the assigned \texttt{Message} and responds with \texttt{202 Accepted}, never blocking on subscriber delivery.
+    \item A dedicated background thread (\texttt{DeliveryLoop}) consumes messages from \texttt{Queue.GetConsumingEnumerable()} in exact arrival order and writes each serialized JSON line to all active subscribers of \texttt{message.Topic}.
+\end{itemize}
+
+\subsubsection{Open \texttt{/stream} Responses and Dead Subscriber Cleanup}
+When a subscriber sends \texttt{GET /topics/\{topic\}/stream}, the broker configures \texttt{StatusCode = 200}, \texttt{ContentType = "application/x-ndjson"}, and \texttt{SendChunked = true}. Writing an initial newline character immediately flushes the HTTP response headers so \texttt{HttpClient} with \texttt{HttpCompletionOption.ResponseHeadersRead} transitions into streaming mode without waiting for the first message. The \texttt{HttpListenerResponse} is intentionally left open and registered in \texttt{Subscribers[topic]}. If a subscriber disconnects, the next \texttt{StreamWriter.WriteLine} throws an exception; the delivery thread catches it, logs \texttt{failed, subscriber dropped}, removes and disposes the dead subscriber, and continues delivering to all remaining subscribers uninterrupted.
+
+\begin{lstlisting}[language={[Sharp]C}, caption={Background delivery and dead-subscriber cleanup in http/Broker/Program.cs.}]
+foreach (SubscriberStream sub in targets)
+{
+    try
+    {
+        sub.Writer.WriteLine(json);
+        Log.Write(sub.Client, "DELIVER", message.Topic, message.Id, "ok");
+    }
+    catch
+    {
+        Log.Write(sub.Client, "DELIVER", message.Topic, message.Id, "failed, subscriber dropped");
+        if (dead == null) dead = new List<SubscriberStream>();
+        dead.Add(sub);
+    }
+}
+\end{lstlisting}
+
+\subsection{Task 2: Restarts and Atomic Disk Persistence}
+To survive broker restarts without losing messages or resetting topic IDs, \texttt{MessageStore.cs} persists each topic to \texttt{data/<topic>.json}. Every \texttt{Save(topic, messages)} call executes inside \texttt{lock (Sync)} immediately before enqueuing the message:
+\begin{enumerate}[noitemsep]
+    \item Serialize the topic's message list to JSON and write it to \texttt{data/<topic>.json.tmp}.
+    \item Atomically replace the previous file using \texttt{File.Move(temp, path, overwrite: true)}.
+\end{enumerate}
+If the broker is killed mid-write, only the \texttt{.tmp} file is incomplete; the existing \texttt{.json} file remains intact. On startup, \texttt{LoadAll()} reads exclusively \texttt{*.json} files, ignoring any leftover \texttt{.tmp} artifacts, and restores each topic so the next published message continues at \texttt{lastId + 1}.
+
+\subsection{Task 3: Strangers (Token Authorization)}
+\texttt{TokenStore.cs} loads publisher credentials and allowed topic lists from \texttt{tokens.json} at startup. Before reading or queuing a publish request, \texttt{HttpAuth.Check(context, topic)} inspects the \texttt{Authorization} header:
+\begin{itemize}[noitemsep]
+    \item If the header is missing, does not start with \texttt{Bearer }, or contains an unknown token, the broker responds with \texttt{401 Unauthorized} and sets the \texttt{WWW-Authenticate: Bearer} header.
+    \item If the token is valid but \texttt{who.Allows(topic)} returns \texttt{false}, the broker responds with \texttt{403 Forbidden}.
+    \item On success, \texttt{message.Sender} is bound to the authenticated publisher name from \texttt{tokens.json}.
+\end{itemize}
+
+% -------------------------------------------------------------
+% Section 5: Part 2 - The Broker over gRPC
+% -------------------------------------------------------------
+\section{Part 2: The Broker over gRPC}
+
+\subsection{Task 1: Publish and Deliver over Protocol Buffers}
+All three gRPC programs share \texttt{grpc/Protos/broker.proto}, which defines the strongly typed \texttt{Broker} service (\texttt{Publish}, server-streaming \texttt{Subscribe}, and \texttt{ListTopics}) and message schemas (\texttt{Message}, \texttt{PublishRequest}, \texttt{PublishReply}, \texttt{SubscribeRequest}, \texttt{ListTopicsRequest}, \texttt{TopicInfo}, \texttt{ListTopicsReply}).
+
+The broker implements the \textbf{Observer pattern}:
+\begin{itemize}[noitemsep]
+    \item \texttt{IMessageObserver} defines \texttt{Topic}, \texttt{Client}, and \texttt{TrySend(Message)}.
+    \item \texttt{Subscriber} wraps \texttt{IServerStreamWriter<Message>} and uses \texttt{stream.WriteAsync(message).Wait(TimeSpan.FromSeconds(5))} so a stalled or disconnected subscriber is detected and detached without blocking delivery to other subscribers.
+    \item \texttt{BrokerService.Subscribe} attaches the \texttt{Subscriber} to \texttt{SubscriberList}, awaits \texttt{Task.Delay(Timeout.Infinite, context.CancellationToken)} to keep the HTTP/2 stream open, and detaches in a \texttt{finally} block when the client disconnects.
+    \item \texttt{Delivery} consumes from a \texttt{BlockingCollection<Message>} on a background thread and notifies all observers matching \texttt{message.Topic}.
+\end{itemize}
+
+\subsection{Task 2: Restarts in the gRPC Broker}
+\texttt{grpc/Broker/MessageStore.cs} adapts the atomic disk persistence mechanism for Protocol Buffer messages. Because \texttt{BrokerProto.Message} uses \texttt{google.protobuf.Timestamp}, \texttt{MessageStore} maps each protobuf message to a JSON-serializable \texttt{StoredMessage} record, writes to \texttt{<topic>.json.tmp}, and atomically replaces \texttt{<topic>.json} via \texttt{File.Move(temp, path, true)}.
+
+Inside \texttt{Topics.cs}, the constructor calls \texttt{store.LoadAll()} to restore all persisted topics on startup. Inside \texttt{Topics.Publish}, \texttt{store.Save(topic, messages)} executes inside \texttt{lock (sync)}; if disk persistence fails, the newly added message is rolled back before rethrowing. Subsequent publishes continue seamlessly from \texttt{messages[messages.Count - 1].Id + 1}.
+
+\subsection{Task 3: Strangers (gRPC Metadata Authorization)}
+In \texttt{BrokerService.Publish}, authorization uses gRPC HTTP/2 request metadata instead of HTTP/1.1 headers:
+\begin{lstlisting}[language={[Sharp]C}, caption={gRPC metadata token verification in grpc/Broker/BrokerService.cs.}]
+string authHeader = context.RequestHeaders.GetValue("authorization");
+TokenEntry who = tokens.FindByHeader(authHeader);
+if (who == null)
+{
+    throw Reject(client, "PUBLISH", request.Topic, StatusCode.Unauthenticated, "missing or unknown token");
+}
+if (!who.Allows(request.Topic))
+{
+    throw Reject(client, "PUBLISH", request.Topic, StatusCode.PermissionDenied, who.Name + " may not publish to " + request.Topic);
+}
+\end{lstlisting}
+On the client side, \texttt{GrpcPublisher} accepts the token as its fourth CLI argument and attaches \texttt{new Metadata \{ \{ "authorization", "Bearer " + token \} \}} to each \texttt{client.Publish(request, headers, ...)} call.
+
+% -------------------------------------------------------------
+% Section 6: Build and Verification
+% -------------------------------------------------------------
+\section{Build and Verification}
+
+\subsection{Building the Projects}
+\begin{lstlisting}[language=bash]
+# Part 1: HTTP
+cd message-broker/http
+dotnet build Broker/Broker.csproj
+dotnet build Publisher/Publisher.csproj
+dotnet build Subscriber/Subscriber.csproj
+
+# Part 2: gRPC
+cd ../grpc
+dotnet build Broker/Broker.csproj
+dotnet build Publisher/Publisher.csproj
+dotnet build Subscriber/Subscriber.csproj
+\end{lstlisting}
+
+\subsection{Verified Part 1 (HTTP) Execution Trace}
+Automated end-to-end verification confirmed \texttt{401 Unauthorized} (with \texttt{WWW-Authenticate: Bearer}), \texttt{403 Forbidden}, multi-publisher/multi-subscriber streaming, resilience when a subscriber disconnects, \texttt{GET /topics} reporting, and ID continuation after broker restart:
+\begin{lstlisting}
+1. Starting HTTP Broker...
+2. Testing 401 Unauthorized...
+   401 + WWW-Authenticate: Bearer OK
+3. Testing 403 Forbidden...
+   403 Forbidden OK
+4. Starting 2 Subscribers on 'grades'...
+5. Publishing messages...
+6. Killing sub1 and publishing 3rd message...
+   Sub2 output:
+subscribed to [grades]; Ctrl+C to stop
+[grades] teacher: Lab 3 grades are online
+[grades] admin: Deadline is Friday
+[grades] teacher: Check your scores
+7. GET /topics: [{'topic': 'grades', 'size': 3}]
+8. Restarting broker to verify persistence...
+   GET /topics after restart: [{'topic': 'grades', 'size': 3}]
+   Published after restart: {'id': 4, 'topic': 'grades', 'sender': 'teacher', 'body': 'After restart', ...}
+\end{lstlisting}
+
+\subsection{Verified Part 2 (gRPC) Execution Trace}
+Automated end-to-end verification confirmed \texttt{Unauthenticated}, \texttt{PermissionDenied}, server-streaming delivery across multiple subscribers, subscriber disconnect resilience, \texttt{ListTopics}, and disk persistence across restarts:
+\begin{lstlisting}
+1. Starting gRPC Broker...
+2. Testing Unauthenticated (no token)...
+   Unauthenticated output:   error: Unauthenticated missing or unknown token
+3. Testing PermissionDenied (tok-ana -> grades)...
+   PermissionDenied output:   error: PermissionDenied Ana may not publish to grades
+4. Starting 2 gRPC Subscribers on 'grades'...
+5. Publishing messages via gRPC...
+6. Killing sub1 and publishing 3rd message...
+   Sub2 output:
+subscribed to [grades]
+[grades] teacher: Lab 3 grades are online
+[grades] admin: Deadline is Friday
+[grades] teacher: Check your scores
+7. Testing ListTopics...
+   ListTopics output: topics:
+  grades: 3 messages
+8. Restarting gRPC broker to verify persistence...
+   ListTopics after restart: topics:
+  grades: 3 messages
+   Publish after restart: publishing to [grades] as teacher; type a line and press Enter
+  sent, id 4
+\end{lstlisting}
+
+% -------------------------------------------------------------
+% Section 7: Conclusion
+% -------------------------------------------------------------
+\section{Conclusion}
+
+Both the HTTP and gRPC implementations of the message broker satisfy all functional, concurrency, persistence, and security requirements of Laboratory Work 4. Building Part 1 directly on \texttt{HttpListener} highlighted the mechanics of concurrent request dispatching, chunked open-stream delivery, and manual HTTP status/header handling, while Part 2 demonstrated how Protocol Buffers and gRPC formalize the service contract over HTTP/2 with strongly typed streaming and metadata-based authorization.
+
+\end{document}
