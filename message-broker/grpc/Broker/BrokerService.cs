@@ -14,24 +14,39 @@ namespace GrpcBroker
 
         private readonly Topics topics;
         private readonly SubscriberList subscribers;
+        private readonly TokenStore tokens;
 
-        public BrokerService(Topics topics, SubscriberList subscribers)
+        public BrokerService(Topics topics, SubscriberList subscribers, TokenStore tokens)
         {
             this.topics = topics;
             this.subscribers = subscribers;
+            this.tokens = tokens;
         }
 
         public override Task<PublishReply> Publish(PublishRequest request, ServerCallContext context)
         {
             string client = context.Peer;
             CheckTopic(client, "PUBLISH", request.Topic);
-            if (string.IsNullOrWhiteSpace(request.Sender) || string.IsNullOrWhiteSpace(request.Body))
+
+            // Part 2, Task 3: read token from authorization metadata
+            string authHeader = context.RequestHeaders.GetValue("authorization");
+            TokenEntry who = tokens.FindByHeader(authHeader);
+            if (who == null)
             {
-                throw Reject(client, "PUBLISH", request.Topic, StatusCode.InvalidArgument, "sender and body are required");
+                throw Reject(client, "PUBLISH", request.Topic, StatusCode.Unauthenticated, "missing or unknown token");
+            }
+            if (!who.Allows(request.Topic))
+            {
+                throw Reject(client, "PUBLISH", request.Topic, StatusCode.PermissionDenied, who.Name + " may not publish to " + request.Topic);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Body))
+            {
+                throw Reject(client, "PUBLISH", request.Topic, StatusCode.InvalidArgument, "body is required");
             }
 
             // into the queue, and answer at once: we do not wait for the delivery
-            Message message = topics.Publish(request.Topic, request.Sender, request.Body);
+            Message message = topics.Publish(request.Topic, who.Name, request.Body);
             Log.Write(client, "PUBLISH", message.Topic, message.Id, "accepted");
 
             PublishReply reply = new PublishReply { Id = message.Id, Time = message.Time };

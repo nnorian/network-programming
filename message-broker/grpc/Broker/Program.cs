@@ -15,9 +15,11 @@ namespace GrpcBroker
             int port = args.Length > 0 ? int.Parse(args[0]) : 5000;
 
             // the broker's objects: one of each, shared by all the calls
+            MessageStore store = new MessageStore("data");
+            TokenStore tokens = new TokenStore("tokens.json");
             SubscriberList subscribers = new SubscriberList();
             Delivery delivery = new Delivery(subscribers);
-            Topics topics = new Topics(delivery);
+            Topics topics = new Topics(delivery, store);
             delivery.Start();
 
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
@@ -31,6 +33,7 @@ namespace GrpcBroker
             builder.Services.AddGrpc();
             builder.Services.AddSingleton(topics);
             builder.Services.AddSingleton(subscribers);
+            builder.Services.AddSingleton(tokens);
 
             WebApplication app = builder.Build();
             app.MapGrpcService<BrokerService>();

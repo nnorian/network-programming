@@ -8,13 +8,17 @@ namespace GrpcBroker
     // every topic and its messages, in order; gives the ids
     public class Topics
     {
-        private readonly Dictionary<string, List<Message>> topics = new Dictionary<string, List<Message>>();
+        private readonly Dictionary<string, List<Message>> topics;
         private readonly object sync = new object();
         private readonly Delivery delivery;
+        private readonly MessageStore store;
 
-        public Topics(Delivery delivery)
+        public Topics(Delivery delivery, MessageStore store)
         {
             this.delivery = delivery;
+            this.store = store;
+            // Part 2, Task 2: reload persisted messages on start so ids continue
+            this.topics = store.LoadAll();
         }
 
         public Message Publish(string topic, string sender, string body)
@@ -41,7 +45,18 @@ namespace GrpcBroker
                 };
 
                 messages.Add(message);
-                // Part 2, Task 2 (A): save the topic to disk here, inside the lock
+
+                // Part 2, Task 2: save the topic to disk inside the lock
+                try
+                {
+                    store.Save(topic, messages);
+                }
+                catch
+                {
+                    messages.RemoveAt(messages.Count - 1);
+                    throw;
+                }
+
                 delivery.Enqueue(message);
                 return message;
             }
